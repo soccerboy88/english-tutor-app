@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>英語学習サポート - 生徒用</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>📚 英語学習サポート</h1>
+      <p class="subtitle">高校入試に向けて一緒に頑張ろう！</p>
+    </header>
+
+    <main>
+      <!-- ログイン画面 -->
+      <div id="loginScreen" class="screen">
+        <div class="login-box">
+          <h2>ログイン</h2>
+          <input type="text" id="studentId" placeholder="生徒ID（例：STU001）" class="input-field">
+          <button onclick="login()" class="btn btn-primary">ログイン</button>
+          <p class="hint">生徒IDがわからない場合は、先生に聞いてください。</p>
+        </div>
+      </div>
+
+      <!-- メイン画面 -->
+      <div id="mainScreen" class="screen" style="display: none;">
+        <div class="header-bar">
+          <h2>質問して学ぼう</h2>
+          <button onclick="logout()" class="btn btn-small">ログアウト</button>
+        </div>
+
+        <div class="chat-container">
+          <div id="chatHistory" class="chat-history"></div>
+        </div>
+
+        <div class="input-area">
+          <textarea id="messageInput" placeholder="わからない英語の問題を入力してね。&#10;例：「I was reading a book when...の文法について教えてください」" class="message-input"></textarea>
+          <button onclick="sendMessage()" class="btn btn-primary">送信</button>
+        </div>
+
+        <div id="loading" class="loading" style="display: none;">
+          先生が考え中です...
+        </div>
+
+        <!-- 過去の履歴 -->
+        <div class="history-section">
+          <h3>📖 今までの質問</h3>
+          <div id="sessionList" class="session-list"></div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    let currentStudentId = null;
+    let sessionHistory = [];
+
+    // ログイン処理
+    function login() {
+      const studentId = document.getElementById('studentId').value.trim();
+      if (!studentId) {
+        alert('生徒IDを入力してください');
+        return;
+      }
+      currentStudentId = studentId;
+      document.getElementById('loginScreen').style.display = 'none';
+      document.getElementById('mainScreen').style.display = 'block';
+      loadHistory();
+    }
+
+    // ログアウト処理
+    function logout() {
+      currentStudentId = null;
+      sessionHistory = [];
+      document.getElementById('mainScreen').style.display = 'none';
+      document.getElementById('loginScreen').style.display = 'block';
+      document.getElementById('studentId').value = '';
+    }
+
+    // メッセージを送信
+    async function sendMessage() {
+      const messageInput = document.getElementById('messageInput');
+      const message = messageInput.value.trim();
+
+      if (!message) {
+        alert('質問を入力してください');
+        return;
+      }
+
+      // UI更新：メッセージを表示
+      addMessageToChat('student', message);
+      messageInput.value = '';
+
+      // ローディング表示
+      document.getElementById('loading').style.display = 'block';
+
+      try {
+        const response = await fetch('/api/ask', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            studentId: currentStudentId,
+            message,
+            sessionHistory,
+          }),
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          addMessageToChat('error', 'エラーが発生しました: ' + (data.error || 'APIエラー'));
+          return;
+        }
+
+        // 先生の応答を表示
+        addMessageToChat('teacher', data.response);
+
+        // セッション履歴に追加
+        sessionHistory.push(
+          { role: 'student', content: message },
+          { role: 'teacher', content: data.response }
+        );
+      } catch (error) {
+        addMessageToChat('error', 'ネットワークエラー: ' + error.message);
+      } finally {
+        document.getElementById('loading').style.display = 'none';
+      }
+    }
+
+    // チャットにメッセージを追加
+    function addMessageToChat(role, content) {
+      const chatHistory = document.getElementById('chatHistory');
+      const messageEl = document.createElement('div');
+      messageEl.className = `message message-${role}`;
+      messageEl.textContent = content;
+      chatHistory.appendChild(messageEl);
+      chatHistory.scrollTop = chatHistory.scrollHeight;
+    }
+
+    // 履歴を読み込む
+    async function loadHistory() {
+      try {
+        const response = await fetch(`/api/student/${currentStudentId}/history`);
+        const data = await response.json();
+
+        if (!data.success) return;
+
+        const sessionList = document.getElementById('sessionList');
+        sessionList.innerHTML = '';
+
+        if (data.sessions.length === 0) {
+          sessionList.innerHTML = '<p class="no-history">まだ質問がありません。最初の質問をしてみましょう！</p>';
+          return;
+        }
+
+        data.sessions.slice(-10).forEach((session) => {
+          const sessionEl = document.createElement('div');
+          sessionEl.className = 'session-item';
+          sessionEl.innerHTML = `
+            <p><strong>質問:</strong> ${session.message.substring(0, 50)}...</p>
+            <p class="timestamp">${new Date(session.timestamp).toLocaleString('ja-JP')}</p>
+          `;
+          sessionList.appendChild(sessionEl);
+        });
+      } catch (error) {
+        console.error('Error loading history:', error);
+      }
+    }
+
+    // EnterキーでMessageを送信
+    document.addEventListener('DOMContentLoaded', () => {
+      const messageInput = document.getElementById('messageInput');
+      messageInput?.addEventListener('keydown', (e) => {
+        if (e.ctrlKey && e.key === 'Enter') {
+          sendMessage();
+        }
+      });
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>英語学習サポート - 教員用管理画面</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>📊 英語学習サポート - 教員用ダッシュボード</h1>
+    </header>
+
+    <main>
+      <!-- ログイン画面 -->
+      <div id="loginScreen" class="screen">
+        <div class="login-box">
+          <h2>教員ログイン</h2>
+          <input type="password" id="teacherToken" placeholder="パスワードを入力" class="input-field">
+          <button onclick="loginTeacher()" class="btn btn-primary">ログイン</button>
+        </div>
+      </div>
+
+      <!-- ダッシュボード -->
+      <div id="dashboardScreen" class="screen" style="display: none;">
+        <div class="header-bar">
+          <h2>生徒の進捗一覧</h2>
+          <button onclick="logoutTeacher()" class="btn btn-small">ログアウト</button>
+        </div>
+
+        <div class="dashboard-stats">
+          <div class="stat-card">
+            <h3>総生徒数</h3>
+            <p id="totalStudents" class="stat-number">0</p>
+          </div>
+          <div class="stat-card">
+            <h3>総質問数</h3>
+            <p id="totalQuestions" class="stat-number">0</p>
+          </div>
+          <div class="stat-card">
+            <h3>本日の活動</h3>
+            <p id="todayActivity" class="stat-number">0</p>
+          </div>
+        </div>
+
+        <div class="search-bar">
+          <input type="text" id="searchInput" placeholder="生徒IDで検索..." class="input-field">
+          <button onclick="filterStudents()" class="btn btn-small">検索</button>
+          <button onclick="loadDashboard()" class="btn btn-small">リセット</button>
+        </div>
+
+        <table class="students-table">
+          <thead>
+            <tr>
+              <th>生徒ID</th>
+              <th>質問数</th>
+              <th>最終活動</th>
+              <th>アクション</th>
+            </tr>
+          </thead>
+          <tbody id="studentsList">
+            <tr>
+              <td colspan="4" class="loading">読み込み中...</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div id="loading" class="loading" style="display: none;">
+          データを更新中...
+        </div>
+      </div>
+
+      <!-- 詳細ビュー -->
+      <div id="detailScreen" class="screen" style="display: none;">
+        <div class="header-bar">
+          <h2>生徒詳細: <span id="detailStudentId"></span></h2>
+          <button onclick="backToDashboard()" class="btn btn-small">戻る</button>
+        </div>
+
+        <div id="studentDetail" class="detail-content">
+          <!-- ここに詳細情報が表示される -->
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    let allStudents = [];
+    let currentTeacherToken = null;
+
+    // 教員ログイン
+    async function loginTeacher() {
+      const token = document.getElementById('teacherToken').value.trim();
+      if (!token) {
+        alert('パスワードを入力してください');
+        return;
+      }
+
+      try {
+        const response = await fetch(`/api/teacher/dashboard/${token}`);
+        const data = await response.json();
+
+        if (!response.ok) {
+          alert('パスワードが間違っています');
+          return;
+        }
+
+        currentTeacherToken = token;
+        allStudents = data.students;
+        document.getElementById('loginScreen').style.display = 'none';
+        document.getElementById('dashboardScreen').style.display = 'block';
+        updateDashboardStats();
+        displayStudents(allStudents);
+      } catch (error) {
+        alert('ログインエラー: ' + error.message);
+      }
+    }
+
+    // 教員ログアウト
+    function logoutTeacher() {
+      currentTeacherToken = null;
+      allStudents = [];
+      document.getElementById('dashboardScreen').style.display = 'none';
+      document.getElementById('detailScreen').style.display = 'none';
+      document.getElementById('loginScreen').style.display = 'block';
+      document.getElementById('teacherToken').value = '';
+    }
+
+    // ダッシュボード再読み込み
+    async function loadDashboard() {
+      if (!currentTeacherToken) return;
+      document.getElementById('loading').style.display = 'block';
+
+      try {
+        const response = await fetch(`/api/teacher/dashboard/${currentTeacherToken}`);
+        const data = await response.json();
+        allStudents = data.students;
+        displayStudents(allStudents);
+        updateDashboardStats();
+      } catch (error) {
+        alert('データ読み込みエラー: ' + error.message);
+      } finally {
+        document.getElementById('loading').style.display = 'none';
+      }
+    }
+
+    // ダッシュボード統計を更新
+    function updateDashboardStats() {
+      const totalStudents = allStudents.length;
+      const totalQuestions = allStudents.reduce((sum, s) => sum + s.sessionCount, 0);
+      const today = new Date().toDateString();
+      const todayActivity = allStudents.filter(
+        (s) => new Date(s.lastActivity).toDateString() === today
+      ).length;
+
+      document.getElementById('totalStudents').textContent = totalStudents;
+      document.getElementById('totalQuestions').textContent = totalQuestions;
+      document.getElementById('todayActivity').textContent = todayActivity;
+    }
+
+    // 生徒一覧を表示
+    function displayStudents(students) {
+      const studentsList = document.getElementById('studentsList');
+      studentsList.innerHTML = '';
+
+      if (students.length === 0) {
+        studentsList.innerHTML = '<tr><td colspan="4" class="no-data">データがありません</td></tr>';
+        return;
+      }
+
+      students.forEach((student) => {
+        const row = document.createElement('tr');
+        row.innerHTML = `
+          <td>${student.studentId}</td>
+          <td>${student.sessionCount}</td>
+          <td>${student.lastActivityDate}</td>
+          <td>
+            <button onclick="viewStudentDetail('${student.studentId}')" class="btn btn-small">詳細</button>
+          </td>
+        `;
+        studentsList.appendChild(row);
+      });
+    }
+
+    // 生徒を検索
+    function filterStudents() {
+      const searchTerm = document.getElementById('searchInput').value.trim().toLowerCase();
+      if (!searchTerm) {
+        displayStudents(allStudents);
+        return;
+      }
+
+      const filtered = allStudents.filter((s) => s.studentId.toLowerCase().includes(searchTerm));
+      displayStudents(filtered);
+    }
+
+    // 生徒詳細を表示（本実装では簡略化）
+    function viewStudentDetail(studentId) {
+      const student = allStudents.find((s) => s.studentId === studentId);
+      if (!student) return;
+
+      document.getElementById('detailStudentId').textContent = studentId;
+      document.getElementById('studentDetail').innerHTML = `
+        <div class="detail-info">
+          <p><strong>質問数:</strong> ${student.sessionCount}</p>
+          <p><strong>最終活動:</strong> ${student.lastActivityDate}</p>
+          <p><small>詳細な質問内容は、生徒用画面から確認できます。</small></p>
+        </div>
+      `;
+
+      document.getElementById('dashboardScreen').style.display = 'none';
+      document.getElementById('detailScreen').style.display = 'block';
+    }
+
+    // ダッシュボードに戻る
+    function backToDashboard() {
+      document.getElementById('detailScreen').style.display = 'none';
+      document.getElementById('dashboardScreen').style.display = 'block';
+    }
+
+    // 定期的に自動更新（30秒ごと）
+    setInterval(() => {
+      if (currentTeacherToken && document.getElementById('dashboardScreen').style.display !== 'none') {
+        loadDashboard();
+      }
+    }, 30000);
+  </script>
+</body>
+</html>
